@@ -1,66 +1,69 @@
-# --- Fix for asyncio event loop in Streamlit ---
 import asyncio
 import threading
 
+# Ensure compatibility with non-main threads
 if threading.current_thread() is not threading.main_thread():
     try:
         asyncio.get_event_loop()
     except RuntimeError:
         asyncio.set_event_loop(asyncio.new_event_loop())
-# -----------------------------------------------
 
-import streamlit as st
+import gradio as gr
 from crewai import Crew, Process
-from task import research_task, write_task
-from agents import news_researcher, news_writer
+from agents import vehicle_preferences_analyzer, vehicle_matcher, vehicle_recommender
+from task import create_tasks
 
-# Set page config for better aesthetics
-st.set_page_config(page_title="Crew AI News Generator", page_icon="📰", layout="centered")
+# Define recommendation function with loading animation
+def recommend_vehicles(price, fuel_type, vehicle_type, condition, fuel_efficiency, vehicle_year):
+    # Show loading message first
+    loading_message = "🚗💨 **Loading Vehicles...**\n\nPlease wait while our AI agents analyze your preferences."
+    yield loading_message
 
-# Custom CSS for styling
-st.markdown("""
-    <style>
-    .main {
-        background-color: #f5f7fa;
-        padding: 2rem;
-        border-radius: 12px;
-        box-shadow: 0 0 15px rgba(0,0,0,0.05);
+    # Prepare user inputs
+    user_inputs = {
+        "price": price,
+        "fuel_type": fuel_type,
+        "vehicle_type": vehicle_type,
+        "condition": condition,
+        "fuel_efficiency": fuel_efficiency,
+        "vehicle_year": str(vehicle_year),
     }
-    .stTextInput > div > div > input, .stNumberInput > div > div > input {
-        font-size: 18px;
-        padding: 10px;
-        border-radius: 8px;
-    }
-    .stButton > button {
-        background-color: #0077ff;
-        color: white;
-        font-weight: bold;
-        padding: 0.6em 1.5em;
-        border-radius: 8px;
-        margin-top: 1em;
-    }
-    </style>
-""", unsafe_allow_html=True)
 
-with st.container():
-    st.markdown("<div class='main'>", unsafe_allow_html=True)
+    # Create tasks and crew
+    tasks = create_tasks(user_inputs)
+    crew = Crew(
+        agents=[vehicle_preferences_analyzer, vehicle_matcher, vehicle_recommender],
+        tasks=tasks,
+        process=Process.sequential,
+    )
 
-    st.title("📰 Crew AI News Generator")
+    # Run crew and get result
+    result = crew.kickoff(inputs=user_inputs)
 
-    st.write("🚀 **Generate a tech-focused news article** using AI agents. Just enter a topic and desired word count!")
+    # Show final result as markdown (do NOT replace \n with <br>)
+    yield result
 
-    topic = st.text_input("🎯 Enter a topic", "AI in healthcare")
-    word_count = st.number_input("📝 Desired word count", min_value=100, max_value=1000, step=50, value=300)
+# Create Gradio UI
+with gr.Blocks(title="🚗 AI Vehicle Recommender") as demo:
+    gr.Markdown("## 🚗 AI Vehicle Recommender")
+    gr.Markdown("🔍 **Get the top 3 vehicles recommended for you** based on your preferences.")
 
-    if st.button("✨ Generate Article"):
-        with st.spinner("⏳ Generating article... please wait..."):
-            crew = Crew(
-                agents=[news_researcher, news_writer],
-                tasks=[research_task, write_task],
-                process=Process.sequential,
-            )
-            result = crew.kickoff(inputs={'topic': topic, 'word_count': word_count})
-            st.success("✅ Article generated successfully!")
-            st.markdown(result)
+    price = gr.Textbox(label="💰 Price Range (e.g., '9,000,000 LKR')", value="9,000,000 LKR")
+    fuel_type = gr.Dropdown(["Petrol", "Diesel", "Hybrid", "Electric"], label="⛽ Fuel Type")
+    vehicle_type = gr.Dropdown(["Sedan", "SUV", "Hatchback", "Van", "Cab"], label="🚘 Vehicle Type")
+    condition = gr.Dropdown(["Brand New", "Used"], label="🆕 Condition")
+    fuel_efficiency = gr.Textbox(label="📈 Desired Fuel Efficiency (e.g., '15 km/l')", value="15 km/l")
+    vehicle_year = gr.Slider(1970, 2025, value=2000, step=1, label="📅 Minimum Year of Manufacture")
 
-    st.markdown("</div>", unsafe_allow_html=True)
+    recommend_btn = gr.Button("🔍 Recommend Vehicles")
+    output = gr.Markdown()
+
+    # Connect button to function
+    recommend_btn.click(
+        recommend_vehicles,
+        inputs=[price, fuel_type, vehicle_type, condition, fuel_efficiency, vehicle_year],
+        outputs=output
+    )
+
+# Launch app
+demo.launch()
